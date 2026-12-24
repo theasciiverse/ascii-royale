@@ -244,6 +244,19 @@ impl App {
     }
 
     fn on_server_msg(&mut self, msg: ServerMsg) {
+        match &msg {
+            ServerMsg::Snapshot(s) => s.feed.iter().for_each(|l| log::info!("feed: {l}")),
+            ServerMsg::Welcome { id, .. } => log::info!("welcome, player {id}"),
+            ServerMsg::Roster { aboard, starting_in, .. } => {
+                log::debug!("roster: {} aboard, starting in {starting_in:?}", aboard.len())
+            }
+            ServerMsg::Waiting { alive } => log::info!("waiting, {alive} alive"),
+            ServerMsg::End { standings } => {
+                let me = standings.iter().find(|s| s.is_you);
+                log::info!("match over, placed {:?}", me.and_then(|s| s.placement));
+            }
+            ServerMsg::Rejected { reason } => log::warn!("rejected: {reason}"),
+        }
         match msg {
             ServerMsg::Welcome { id, map, .. } => {
                 // A Welcome mid-session means a fresh match: reset everything.
@@ -298,6 +311,7 @@ impl App {
 
     /// Returns true when the app should exit.
     fn on_key(&mut self, code: KeyCode, mods: KeyModifiers) -> bool {
+        log::debug!("key {code:?} {mods:?}");
         if code == KeyCode::Char('c') && mods.contains(KeyModifiers::CONTROL) {
             return true;
         }
@@ -927,7 +941,7 @@ fn connecting_lines() -> Vec<Line<'static>> {
     ]
 }
 
-const TITLE: &[&str] = &[
+pub(super) const TITLE: &[&str] = &[
     r"                _ _                        _      ",
     r"  __ _ ___  ___(_|_)  _ __ ___  _   _  __ _| | ___ ",
     r" / _` / __|/ __| | | | '__/ _ \| | | |/ _` | |/ _ \",
@@ -970,7 +984,7 @@ fn bar_line(label: &str, val: i32, max: i32, color: Color) -> Line<'static> {
     ])
 }
 
-fn centered(area: Rect, w: u16, h: u16) -> Rect {
+pub(super) fn centered(area: Rect, w: u16, h: u16) -> Rect {
     let w = w.min(area.width);
     let h = h.min(area.height);
     Rect {
@@ -1108,7 +1122,7 @@ fn buf_set(cell: &mut ratatui::buffer::Cell, ch: char, fg: Color, modifier: Modi
 }
 
 /// 0xRRGGBB skin color → a ratatui truecolor.
-fn rgb(c: u32) -> Color {
+pub(super) fn rgb(c: u32) -> Color {
     Color::Rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 

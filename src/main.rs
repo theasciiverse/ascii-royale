@@ -6,17 +6,19 @@ use ascii_royale::net::client;
 use ascii_royale::net::host::{self, HostOpts};
 use ascii_royale::net::protocol::parse_hex_color;
 use ascii_royale::ui;
+use ascii_royale::ui::menu::{wait, Choice, Menu};
 use ascii_royale::ui::profile::Profile;
 
 #[derive(Parser)]
 #[command(name = "ascii-royale", version, about = "Terminal battle royale, peer-to-peer over iroh")]
 struct Cli {
+    /// Without one, the start screen.
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 /// Name + skin flags shared by the player-facing subcommands. Either flag
-/// overrides the persisted profile (~/.config/ascii-royale/profile.conf) and,
+/// overrides the persisted profile (profile.conf in the state folder) and,
 /// when set, is saved back so it sticks.
 #[derive(clap::Args)]
 struct Who {
@@ -134,8 +136,14 @@ fn resolve_ticket(arena: &str) -> Result<String> {
     let arena = arena.trim();
     if arena.starts_with("http://") || arena.starts_with("https://") {
         let body = ureq::get(arena)
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(15)))
+            .build()
             .call()
-            .map_err(|e| anyhow::anyhow!("couldn't reach the arena at {arena}: {e}"))?
+            .map_err(|e| {
+                log::warn!("{arena}: {e}");
+                anyhow::anyhow!("the arena isn't answering at the moment")
+            })?
             .body_mut()
             .read_to_string()?;
         let ticket = body.trim().to_string();
@@ -148,12 +156,95 @@ fn resolve_ticket(arena: &str) -> Result<String> {
     }
 }
 
+/// The start screen, and back to it after every game. Each game gets a
+/// runtime of its own, so that leaving it also ends the hosting.
+fn menu() -> Result<()> {
+    let mut menu = Menu::default();
+    let mut profile = Profile::load();
+    loop {
+        let choice = menu.run(&mut profile)?;
+        if choice == Choice::Quit {
+            return Ok(());
+        }
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+        let result = play_choice(&rt, choice, menu.bots, &profile);
+        rt.shutdown_background();
+        if let Err(e) = result {
+            log::warn!("{e:#}");
+            let text = e.to_string();
+            menu.notice = Some(text.lines().next().unwrap_or("that did not work").to_string());
+        }
+        // the lobby has its own name and skin editor
+        profile = Profile::load();
+    }
+}
+
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn play_choice(
+    rt: &tokio::runtime::Runtime,
+    choice: Choice,
+    bots: u8,
+    profile: &Profile,
+) -> Result<()> {
+    let who = profile.clone();
+    match choice {
+        Choice::Solo | Choice::Host => {
+            let networked = choice == Choice::Host;
+            let opts = HostOpts {
+                name: who.name.clone(),
+                color: who.color,
+                bots,
+                networked,
+                announce: None,
+            };
+            let task = rt.spawn(async move {
+                tokio::time::timeout(PATIENCE, host::start(opts))
+                    .await
+                    .map_err(|_| anyhow::anyhow!("no way out to the network"))?
+            });
+            let what = if networked { "opening the island to others" } else { "making the island" };
+            if let Some(hosted) = wait(rt, what, task)? {
+                ui::tui::run(hosted.handle, hosted.ticket, true, who)?;
+            }
+        }
+        Choice::Join(_) | Choice::Arena => {
+            let arena = match choice {
+                Choice::Join(ticket) => ticket,
+                _ => DEFAULT_ARENA.to_string(),
+            };
+            let (name, color) = (who.name.clone(), who.color);
+            let task = rt.spawn(async move {
+                let ticket = tokio::task::spawn_blocking(move || resolve_ticket(&arena)).await??;
+                tokio::time::timeout(PATIENCE, client::connect(&ticket, &name, color))
+                    .await
+                    .map_err(|_| anyhow::anyhow!("nobody answers at that ticket"))?
+            });
+            if let Some(handle) = wait(rt, "reaching the host", task)? {
+                ui::tui::run(handle, None, false, who)?;
+            }
+        }
+        Choice::Quit => {}
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
+    env_logger::Builder::new()
+        .parse_filters(&std::env::var("LOG_LEVEL").map_or("off".into(), |l| {
+            // the network library talks a lot: only its warnings
+            if l.contains('=') { l } else { format!("warn,ascii_royale={l}") }
+        }))
+        .init();
+    log::info!("ascii-royale {}", env!("CARGO_PKG_VERSION"));
     let cli = Cli::parse();
+    let Some(command) = cli.command else {
+        return menu();
+    };
     // The TUI owns the main thread; tokio worker threads run sim + network.
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
 
-    match cli.command {
+    match command {
         Command::Host { who, bots, announce } => {
             let profile = resolve_profile(&who);
             eprintln!("binding iroh endpoint (waiting to be reachable)...");
