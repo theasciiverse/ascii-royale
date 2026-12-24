@@ -2,6 +2,8 @@
 # test uses, before the title is in the public catalog. Afterwards hub's own
 # smoke workflow does this. By hand: -f tag=v0.1.0+20260619-av.1
 
+# Runs by hand, after a release.
+
 name: asciiverse-smoke
 
 on:

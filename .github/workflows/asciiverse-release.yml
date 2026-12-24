@@ -7,6 +7,8 @@
 # glibc, on Ubuntu 22.04 so that they run on glibc 2.35 and newer: sound goes
 # through rodio's ALSA output, linked dynamically (the manifest's system_deps).
 
+# Public since December 24, 2026.
+
 name: asciiverse-release
 
 on:
