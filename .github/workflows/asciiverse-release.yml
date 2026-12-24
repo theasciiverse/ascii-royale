@@ -1,0 +1,104 @@
+# Builds ascii-royale for the Asciiverse catalog: one archive per target, named
+# ascii-royale-<target>.tar.gz (Linux, macOS) or .zip (Windows), plus a SHA256SUMS file,
+# attached to a GitHub release (hub/catalog/SCHEMA.md, release.source = "github").
+#
+# Tags look like v0.1.0+20260619-av.1: upstream's version, the date of its last commit, then our packaging release.
+# Rust is pinned. Linux builds are
+# glibc, on Ubuntu 22.04 so that they run on glibc 2.35 and newer: sound goes
+# through rodio's ALSA output, linked dynamically (the manifest's system_deps).
+
+name: asciiverse-release
+
+on:
+  push:
+    tags: ["*-av.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "existing tag to build and release"
+        required: true
+
+env:
+  ID: ascii-royale
+  BIN: ascii-royale
+  TAG: ${{ inputs.tag || github.ref_name }}
+  RUST: "1.93.1"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-22.04-arm }
+          - { target: aarch64-apple-darwin, runner: macos-15 }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel }
+          - { target: x86_64-pc-windows-msvc, runner: windows-2022 }
+          - { target: aarch64-pc-windows-msvc, runner: windows-2022 }
+    runs-on: ${{ matrix.runner }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libasound2-dev pkg-config
+      - name: Build
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST" --profile minimal
+          rustup default "$RUST"
+          rustup target add ${{ matrix.target }}
+          export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"
+          cargo build --release --locked --target ${{ matrix.target }}
+      - name: Test
+        if: startsWith(matrix.target, 'x86_64-unknown-linux')
+        run: cargo test --release --locked
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist stage
+          cp LICENSE README.md PATCHES.md stage/
+          if [ "${{ runner.os }}" = Windows ]; then
+            cp target/${{ matrix.target }}/release/$BIN.exe stage/
+            (cd stage && 7z a -tzip "../dist/$ID-${{ matrix.target }}.zip" .)
+          else
+            cp target/${{ matrix.target }}/release/$BIN stage/
+            strip stage/$BIN
+            file stage/$BIN
+            [ "${{ runner.os }}" = Linux ] && { ldd stage/$BIN || true; }
+            tar -czf "dist/$ID-${{ matrix.target }}.tar.gz" -C stage .
+          fi
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+
+  release:
+    needs: [build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "ascii-royale $TAG" \
+                 --notes "ascii-royale ${TAG%%-av.*} by Chad Fowler (github.com/chad/ascii-royale), built for the Asciiverse catalog. MIT. Changes: see PATCHES.md."
+          gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber

@@ -1,0 +1,58 @@
+# Installs a release through av and starts it on the six machines hub's smoke
+# test uses, before the title is in the public catalog. Afterwards hub's own
+# smoke workflow does this. By hand: -f tag=v0.1.0+20260619-av.1
+
+name: asciiverse-smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "release to test"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-2025, windows-11-arm, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install av (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL https://asciiverse.sh/install.sh | AV_INSTALL=user sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install av (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm https://asciiverse.sh/install.ps1 | iex
+          Add-Content $env:GITHUB_PATH (Join-Path $env:LOCALAPPDATA 'Asciiverse\bin')
+          python -m pip install --quiet pywinpty
+
+      - name: Sound library (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2t64
+
+      - name: Install and start the title
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D dist
+          curl -fsSL -o smoke.py https://raw.githubusercontent.com/theasciiverse/hub/HEAD/tools/smoke.py
+          python asciiverse/smoke-local.py asciiverse/ascii-royale.toml dist smoke.py

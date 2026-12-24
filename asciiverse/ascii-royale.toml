@@ -1,0 +1,50 @@
+schema_version = 1
+id = "ascii-royale"
+kind = "game"
+title = "ascii-royale"
+description = "Sixteen drop onto an island and one walks off: a battle royale in plain text, with bullets you can see coming, a closing storm, and bots or friends to outlast."
+year = 2026
+license = "MIT"
+repo = "theasciiverse/ascii-royale"
+provenance = "Chad Fowler's first commit, a design document and a plan, is from June 12, 2026; two players could meet on the island the same day."
+changes = "PATCHES.md"
+topics = ["battle-royale", "shooter", "real-time", "bots", "multiplayer", "lan", "procedural", "sound", "rust"]
+genre = "action"
+new = true
+
+[developer]
+name = "Asciiverse"
+url = "https://asciiverse.sh"
+
+# main at ac7d977 (June 19, 2026); upstream has no tags. PATCHES.md in
+# theasciiverse/ascii-royale
+[upstream]
+name = "Chad Fowler"
+url = "https://github.com/chad/ascii-royale"
+git = "https://github.com/chad/ascii-royale"
+
+# without a command it opens the start screen; name, color and keys in
+# $XDG_STATE_HOME/ascii-royale; LOG_LEVEL=debug logs to stderr
+[exec]
+game = "ascii-royale"
+args = []
+system_deps = ["libasound2"]
+
+# the lobby is 72 columns wide, the start screen 24 rows high
+[min_terminal]
+cols = 80
+rows = 24
+
+[requires]
+utf8 = true
+color = "truecolor"
+mouse = false
+
+# 100x30, asciiverse/record-preview.sh: the second minute of a match against
+# 15 bots
+[media]
+cast = "asciiverse/ascii-royale.cast"
+thumbnail_at = 6.0
+
+[release]
+source = "github"
