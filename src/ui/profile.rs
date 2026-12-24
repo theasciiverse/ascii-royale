@@ -1,5 +1,5 @@
 //! Persistent player profile (display name + skin color), saved next to the
-//! keybindings at ~/.config/ascii-royale/profile.conf. Used by the local
+//! keybindings at profile.conf in the state folder (paths.rs). Used by the local
 //! binary; web players carry their profile in the browser instead (the VM's
 //! home dir is shared across web sessions, so it can't persist per-player).
 
@@ -15,8 +15,8 @@ pub struct Profile {
 
 impl Default for Profile {
     fn default() -> Self {
-        let name = std::env::var("USER").unwrap_or_else(|_| "player".into());
-        Profile { name: sanitize_name(&name), color: 0xff_d7_5f }
+        // Not $USER: others see the name in the arena.
+        Profile { name: "player".into(), color: 0xff_d7_5f }
     }
 }
 
@@ -33,10 +33,7 @@ pub fn sanitize_name(raw: &str) -> String {
 }
 
 fn path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(base.join("ascii-royale").join("profile.conf"))
+    crate::paths::state_file("profile.conf")
 }
 
 impl Profile {
@@ -81,14 +78,14 @@ mod tests {
     fn roundtrips_through_disk() {
         let dir = std::env::temp_dir().join("ascii-royale-profile-test");
         let _ = std::fs::remove_dir_all(&dir);
-        std::env::set_var("XDG_CONFIG_HOME", &dir);
+        std::env::set_var("XDG_STATE_HOME", &dir);
         let p = Profile { name: "chad".into(), color: 0xff8800 };
         p.save().unwrap();
         let back = Profile::load();
         assert_eq!(back.name, "chad");
         assert_eq!(back.color, 0xff8800);
         let _ = std::fs::remove_dir_all(&dir);
-        std::env::remove_var("XDG_CONFIG_HOME");
+        std::env::remove_var("XDG_STATE_HOME");
     }
 
     #[test]

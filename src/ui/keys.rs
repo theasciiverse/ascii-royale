@@ -1,5 +1,5 @@
 //! Rebindable key configuration, persisted as a tiny human-editable file
-//! at ~/.config/ascii-royale/keys.conf (one `action = key key...` per line).
+//! at keys.conf in the state folder (paths.rs) (one `action = key key...` per line).
 //!
 //! Arrows (movement), Enter (start), q/Esc (quit) and `k` (this screen)
 //! are hardwired so a wild config can never lock you out.
@@ -110,10 +110,7 @@ fn idx(action: Action) -> usize {
 
 impl Keybinds {
     pub fn config_path() -> Option<PathBuf> {
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-        Some(base.join("ascii-royale").join("keys.conf"))
+        crate::paths::state_file("keys.conf")
     }
 
     /// Load from disk, falling back to defaults for anything missing/broken.

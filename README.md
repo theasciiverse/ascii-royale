@@ -222,7 +222,7 @@ stolen from whatever it used to do, and arrows always work as a fallback.
 └──────────────────────────────────────────┘
 ```
 
-Bindings persist in `~/.config/ascii-royale/keys.conf`, a plain text file
+Bindings persist in `~/.local/state/ascii-royale/keys.conf`, a plain text file
 you can also edit by hand (`fire = j space`). `r` resets the defaults.
 
 ## How to win
